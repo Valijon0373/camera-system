@@ -1,14 +1,16 @@
+import './env.js';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
+import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { envValue, getDbPath, requireEnv } from './env.js';
 
 async function reset() {
+  const dbPath = getDbPath();
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
   const db = await open({
-    filename: path.join(__dirname, 'database.sqlite'),
+    filename: dbPath,
     driver: sqlite3.Database
   });
 
@@ -17,14 +19,26 @@ async function reset() {
   await db.exec('DELETE FROM logs;');
   await db.exec('DELETE FROM users;');
 
-  const now = new Date().toISOString().split('T')[0];
+  const createdAt = new Date().toISOString().split('T')[0];
+  const adminUsername = requireEnv('DEFAULT_ADMIN_USERNAME');
+  const adminPassword = requireEnv('DEFAULT_ADMIN_PASSWORD');
+
   await db.run(
     'INSERT INTO users (id, fullName, username, password, role, allowedCameras, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ['1', 'Bosh Administrator', 'admin', '123456', 'admin', JSON.stringify(['all']), now]
+    ['1', envValue('DEFAULT_ADMIN_FULLNAME', 'Bosh Administrator'), adminUsername, adminPassword, 'admin', JSON.stringify(['all']), createdAt]
   );
 
+  const operatorUsername = envValue('DEFAULT_OPERATOR_USERNAME');
+  const operatorPassword = envValue('DEFAULT_OPERATOR_PASSWORD');
+  if (operatorUsername && operatorPassword) {
+    await db.run(
+      'INSERT INTO users (id, fullName, username, password, role, allowedCameras, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['2', envValue('DEFAULT_OPERATOR_FULLNAME', operatorUsername), operatorUsername, operatorPassword, 'operator', JSON.stringify(['all']), createdAt]
+    );
+  }
+
   console.log('Database cleaned successfully!');
-  const users = await db.all('SELECT * FROM users');
+  const users = await db.all('SELECT id, fullName, username, role FROM users');
   const rooms = await db.all('SELECT * FROM rooms');
   const cameras = await db.all('SELECT * FROM cameras');
   const logs = await db.all('SELECT * FROM logs');

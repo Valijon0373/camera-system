@@ -1,17 +1,17 @@
+import './env.js';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
+import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { envValue, getDbPath, requireEnv } from './env.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const dbPath = path.join(__dirname, 'database.sqlite');
+const dbPath = getDbPath();
 
 let dbInstance = null;
 
 export async function getDb() {
   if (!dbInstance) {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     dbInstance = await open({
       filename: dbPath,
       driver: sqlite3.Database
@@ -20,10 +20,59 @@ export async function getDb() {
   return dbInstance;
 }
 
+async function seedUser(db, { id, fullName, username, password, role, allowedCameras, createdAt }) {
+  await db.run(
+    'INSERT INTO users (id, fullName, username, password, role, allowedCameras, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, fullName, username, password, role, JSON.stringify(allowedCameras), createdAt]
+  );
+}
+
+async function seedDefaultUsers(db) {
+  const userCount = await db.get('SELECT COUNT(*) as count FROM users');
+  if (userCount.count > 0) return;
+
+  const createdAt = new Date().toISOString().split('T')[0];
+  const adminUsername = requireEnv('DEFAULT_ADMIN_USERNAME');
+  const adminPassword = requireEnv('DEFAULT_ADMIN_PASSWORD');
+  const adminFullName = envValue('DEFAULT_ADMIN_FULLNAME', 'Bosh Administrator');
+
+  console.log('Seeding default users from environment...');
+
+  await seedUser(db, {
+    id: '1',
+    fullName: adminFullName,
+    username: adminUsername,
+    password: adminPassword,
+    role: 'admin',
+    allowedCameras: ['all'],
+    createdAt
+  });
+
+  const operatorUsername = envValue('DEFAULT_OPERATOR_USERNAME');
+  const operatorPassword = envValue('DEFAULT_OPERATOR_PASSWORD');
+
+  if (operatorUsername && operatorPassword) {
+    if (operatorUsername.toLowerCase() === adminUsername.toLowerCase()) {
+      throw new Error('DEFAULT_OPERATOR_USERNAME admin loginidan farq qilishi kerak');
+    }
+
+    await seedUser(db, {
+      id: '2',
+      fullName: envValue('DEFAULT_OPERATOR_FULLNAME', operatorUsername),
+      username: operatorUsername,
+      password: operatorPassword,
+      role: 'operator',
+      allowedCameras: ['all'],
+      createdAt
+    });
+  }
+
+  console.log('Default users seeded successfully.');
+}
+
 export async function initDb() {
   const db = await getDb();
 
-  // Create Users Table
   await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -36,7 +85,6 @@ export async function initDb() {
     );
   `);
 
-  // Create Rooms Table
   await db.exec(`
     CREATE TABLE IF NOT EXISTS rooms (
       id TEXT PRIMARY KEY,
@@ -47,7 +95,6 @@ export async function initDb() {
     );
   `);
 
-  // Create Cameras Table
   await db.exec(`
     CREATE TABLE IF NOT EXISTS cameras (
       id TEXT PRIMARY KEY,
@@ -63,14 +110,12 @@ export async function initDb() {
     );
   `);
 
-  // Safely add rtspUrl column if upgrading existing table
   try {
     await db.exec(`ALTER TABLE cameras ADD COLUMN rtspUrl TEXT DEFAULT ''`);
   } catch (e) {
     // Column already exists
   }
 
-  // Create Logs Table
   await db.exec(`
     CREATE TABLE IF NOT EXISTS logs (
       id TEXT PRIMARY KEY,
@@ -84,20 +129,7 @@ export async function initDb() {
     );
   `);
 
-  // Seed default admin ONLY if users table is empty
-  const userCount = await db.get('SELECT COUNT(*) as count FROM users');
-  if (userCount.count === 0) {
-    console.log('Seeding initial admin user into database...');
-    const now = new Date().toISOString().split('T')[0];
-
-    // Seed ONLY 1 Admin User
-    await db.run(
-      'INSERT INTO users (id, fullName, username, password, role, allowedCameras, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ['1', 'Bosh Administrator', 'admin', '123456', 'admin', JSON.stringify(['all']), now]
-    );
-
-    console.log('Admin user seeded successfully.');
-  }
+  await seedDefaultUsers(db);
 
   return db;
 }

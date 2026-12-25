@@ -1,4 +1,5 @@
 import { getDb } from '../db.js';
+import { envValue } from '../env.js';
 
 export async function getUsers(req, res) {
   try {
@@ -116,7 +117,8 @@ export async function deleteUser(req, res) {
       return res.status(404).json({ success: false, message: 'Foydalanuvchi topilmadi' });
     }
 
-    if (user.username === 'admin') {
+    const protectedAdmin = envValue('DEFAULT_ADMIN_USERNAME', 'admin').toLowerCase();
+    if (user.username.toLowerCase() === protectedAdmin || user.username === 'admin') {
       return res.status(400).json({ success: false, message: 'Asosiy admin hisobini o\'chirish mumkin emas!' });
     }
 

@@ -1,15 +1,16 @@
+import './env.js';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { initDb } from './db.js';
 import apiRouter from './routes/api.js';
-
-dotenv.config();
+import { envValue } from './env.js';
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = Number(envValue('PORT', '5000')) || 5000;
+const HOST = envValue('HOST', '0.0.0.0');
 
-// Middlewares
+app.set('trust proxy', true);
+
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
@@ -17,10 +18,8 @@ app.use(cors({
 }));
 app.use(express.json());
 
-// API Routes
 app.use('/api', apiRouter);
 
-// Health check
 app.get('/', (req, res) => {
   res.json({
     status: 'ok',
@@ -29,14 +28,13 @@ app.get('/', (req, res) => {
   });
 });
 
-// Start Server after initializing database
 initDb()
   .then(() => {
-    app.listen(PORT, () => {
+    app.listen(PORT, HOST, () => {
       console.log(`====================================================`);
       console.log(`  UrSPI Camera System Backend Server is running!`);
-      console.log(`  URL: http://localhost:${PORT}`);
-      console.log(`  API Endpoint: http://localhost:${PORT}/api`);
+      console.log(`  URL: http://${HOST}:${PORT}`);
+      console.log(`  API Endpoint: http://${HOST}:${PORT}/api`);
       console.log(`====================================================`);
     });
   })

@@ -1,0 +1,9 @@
+node_modules/
+backend/node_modules/
+.env
+data/*
+!data/.gitkeep
+*.sqlite
+backend/database.sqlite
+.DS_Store
+npm-debug.log*
